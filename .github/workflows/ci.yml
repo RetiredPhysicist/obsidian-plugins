@@ -28,22 +28,13 @@ jobs:
       matrix:
         plugin: [auto-move, auto-tag]
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: packages/${{ matrix.plugin }}/package-lock.json
-
-      # The npm cache setup-node restores goes over the network on a fresh VM.
-      # A sticky disk mounts the same directory in ~3s and has no size cap; the
-      # two coexist because a matrix leg keys its own lockfile.
-      - name: Mount the npm cache
-        uses: useblacksmith/stickydisk@v1
-        with:
-          key: ${{ github.repository }}-npm-cache-${{ matrix.plugin }}
-          path: ~/.npm
 
       - name: Install
         working-directory: packages/${{ matrix.plugin }}
