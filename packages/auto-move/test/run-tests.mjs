@@ -210,14 +210,15 @@ try {
     confidence: 0.8,
     probabilities: { a: 0.8 },
     modelId: "m",
+    endpointId: "serviceA",
     promptVersion: "v",
     judgedAt: 1,
     ...over,
   });
   const partsOf = (over) => {
     const e = entry(over);
-    const { filePath, contentFingerprint, foldersHash, bodyChars, modelId, promptVersion } = e;
-    return { filePath, contentFingerprint, foldersHash, bodyChars, modelId, promptVersion };
+    const { filePath, endpointId, contentFingerprint, foldersHash, bodyChars, modelId, promptVersion } = e;
+    return { filePath, endpointId, contentFingerprint, foldersHash, bodyChars, modelId, promptVersion };
   };
   cache.set(entry({}));
   cache.set(entry({ contentFingerprint: "fp2", judgedAt: 2 }));
@@ -227,6 +228,14 @@ try {
   cache.set(entry({ filePath: "n2", judgedAt: 3 }));
   cache.set(entry({ filePath: "n3", judgedAt: 4 }));
   cache.set(entry({ filePath: "n4", judgedAt: 5 }));
+  check("same model name on another endpoint misses", cache.get(partsOf({ filePath: "n4", endpointId: "serviceB" })), undefined);
+  cache.set(entry({ filePath: "backdated", judgedAt: 0 }));
+  check("out-of-order write evicts the oldest timestamp", cache.get(partsOf({ filePath: "backdated" })), undefined);
+  cache.set(entry({ filePath: "n2", judgedAt: 9 }));
+  cache.set(entry({ filePath: "n5", judgedAt: 6 }));
+  check("updating an entry changes its eviction order", cache.get(partsOf({ filePath: "n3" })), undefined);
+  cache.load([entry({ filePath: "old-format", endpointId: undefined }), ...cache.dump().reverse()]);
+  check("old entries without a service identity are discarded", cache.dump().some(e => e.filePath === "old-format"), false);
   check("cache evicts past its cap", cache.dump().length, 3);
   check(
     "changing the folder list invalidates",

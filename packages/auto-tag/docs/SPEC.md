@@ -114,10 +114,12 @@ vault 标签少于 3 个时，用内置 `SEED_TAGS`（48 个中文主题词）�
 `ScoreCache` 以文件为组（同文件只留一条，编辑即替换），键：
 
 ```
-filePath · contentFingerprint · tagsHash · modelId · promptVersion · bodyScope · firstN
+filePath · contentFingerprint · tagsHash · endpointId · modelId · promptVersion · bodyScope · firstN
 ```
 
 `tagsHash` 覆盖候选标签列表：列表一变，缓存全部失效——旧答案回答的是旧问题。
+
+`endpointId` 是归一化服务地址的 SHA-256 摘要。同名模型切换服务后会重新判定。
 
 `promptVersion` 是对提示词模板取哈希得来的，改文案自动失效；手写的版本号常数迟早会忘记改。
 

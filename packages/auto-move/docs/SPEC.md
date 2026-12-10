@@ -104,10 +104,12 @@ run 的全部状态存在 `MoveRun` 里，落盘到插件 `data.json`，重启 O
 `MoveCache` 以文件为组（同文件只留一条，编辑即替换），键：
 
 ```
-filePath · contentFingerprint · foldersHash · modelId · promptVersion
+filePath · contentFingerprint · foldersHash · bodyChars · endpointId · modelId · promptVersion
 ```
 
 `foldersHash` 覆盖目录路径与例名：目录列表一变，旧答案回答的是旧问题。
+
+`endpointId` 是归一化服务地址的 SHA-256 摘要。同名模型切换服务后会重新判定。
 
 `promptVersion` 是对提示词模板取哈希得来的，改文案自动失效。
 

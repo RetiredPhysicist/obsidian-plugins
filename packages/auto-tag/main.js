@@ -2,6 +2,7 @@ var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -15,6 +16,7 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
 // src/main.ts
 var main_exports = {};
@@ -101,6 +103,78 @@ var SystemOneAutoTagSettingTab = class extends import_obsidian.PluginSettingTab 
 
 // src/ui/tag-view.ts
 var import_obsidian4 = require("obsidian");
+
+// ../../shared/judgment-cache.ts
+async function endpointFingerprint(endpoint) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+var JudgmentCache = class {
+  constructor(keyOf, capacity = 2e4) {
+    __publicField(this, "keyOf", keyOf);
+    __publicField(this, "capacity", capacity);
+    __publicField(this, "files", /* @__PURE__ */ new Map());
+    __publicField(this, "heap", []);
+    __publicField(this, "sequence", 0);
+  }
+  load(entries) {
+    this.files.clear();
+    this.heap.length = 0;
+    this.sequence = 0;
+    for (const entry of entries) this.set(entry);
+  }
+  dump() {
+    return Array.from(this.files.values(), (entry) => entry.value);
+  }
+  get(path, key) {
+    const entry = this.files.get(path);
+    return entry?.key === key ? entry.value : void 0;
+  }
+  set(value) {
+    if (this.capacity <= 0) return;
+    const key = this.keyOf(value);
+    let entry = this.files.get(value.filePath);
+    if (entry) {
+      if (entry.key !== key) {
+        this.files.delete(value.filePath);
+        entry.order = this.sequence++;
+      }
+      entry.key = key;
+      entry.value = value;
+    } else {
+      entry = { value, key, index: this.heap.length, order: this.sequence++ };
+      this.heap.push(entry);
+    }
+    this.files.set(value.filePath, entry);
+    this.reorder(entry, entry.index);
+    if (this.heap.length <= this.capacity) return;
+    this.files.delete(this.heap[0].value.filePath);
+    const last = this.heap.pop();
+    this.reorder(last, 0);
+  }
+  older(a, b) {
+    return a.value.judgedAt < b.value.judgedAt || a.value.judgedAt === b.value.judgedAt && a.order < b.order;
+  }
+  reorder(entry, index) {
+    while (index > 0) {
+      const parent = index - 1 >>> 1;
+      if (!this.older(entry, this.heap[parent])) break;
+      this.heap[index] = this.heap[parent];
+      this.heap[index].index = index;
+      index = parent;
+    }
+    for (let child = index * 2 + 1; child < this.heap.length; child = index * 2 + 1) {
+      const right = child + 1;
+      if (right < this.heap.length && this.older(this.heap[right], this.heap[child])) child = right;
+      if (!this.older(this.heap[child], entry)) break;
+      this.heap[index] = this.heap[child];
+      this.heap[index].index = index;
+      index = child;
+    }
+    this.heap[index] = entry;
+    entry.index = index;
+  }
+};
 
 // src/cache/fingerprint.ts
 function contentFingerprint(content) {
@@ -486,7 +560,8 @@ async function judgeFile(opts) {
   return scored;
 }
 async function runTagging(opts) {
-  const { app, settings, run, files, cache, onProgress, onCreditGone } = opts;
+  const { app, run, files, cache, onProgress, onCreditGone } = opts;
+  const settings = { ...opts.settings };
   const started = Date.now();
   run.status = "judging";
   run.stopRequested = false;
@@ -496,6 +571,7 @@ async function runTagging(opts) {
   run.order = files.map((f) => f.path);
   const tagsHash = contentFingerprint([...run.tags].sort().join("\0"));
   onProgress(run, "\u5F00\u59CB\u5224\u5B9A\u2026");
+  const endpointId = await endpointFingerprint(systemOneEndpoint(settings.baseUrl));
   let creditGone = false;
   let consecutive = 0;
   for (const file of files) {
@@ -505,6 +581,7 @@ async function runTagging(opts) {
     try {
       const content = await app.vault.cachedRead(file);
       const cacheParts = {
+        endpointId,
         filePath: file.path,
         contentFingerprint: contentFingerprint(content),
         tagsHash,
@@ -1131,59 +1208,6 @@ ${failures.join("\n")}`, 12e3);
   }
 };
 
-// src/cache/keyed-cache.ts
-var KeyedCache = class {
-  constructor(keyOf, groupOf, maxEntries = 2e4) {
-    this.keyOf = keyOf;
-    this.groupOf = groupOf;
-    this.map = /* @__PURE__ */ new Map();
-    this.groups = /* @__PURE__ */ new Map();
-    this.maxEntries = maxEntries;
-  }
-  load(entries) {
-    this.map.clear();
-    this.groups.clear();
-    for (const e of entries) this.set(e);
-  }
-  dump() {
-    return [...this.map.values()];
-  }
-  get(key) {
-    return this.map.get(key);
-  }
-  get size() {
-    return this.map.size;
-  }
-  set(value) {
-    const key = this.keyOf(value);
-    const group = this.groupOf(value);
-    const prev = this.groups.get(group);
-    if (prev !== void 0 && prev !== key) this.map.delete(prev);
-    this.groups.set(group, key);
-    this.map.set(key, value);
-    this.evict();
-  }
-  evict() {
-    while (this.map.size > this.maxEntries) {
-      let oldestKey;
-      let oldest = Infinity;
-      for (const [k, v] of this.map) {
-        if (v.judgedAt < oldest) {
-          oldest = v.judgedAt;
-          oldestKey = k;
-        }
-      }
-      if (oldestKey === void 0) return;
-      const victim = this.map.get(oldestKey);
-      this.map.delete(oldestKey);
-      if (victim) {
-        const group = this.groupOf(victim);
-        if (this.groups.get(group) === oldestKey) this.groups.delete(group);
-      }
-    }
-  }
-};
-
 // src/cache/score-cache.ts
 function scoreKey(parts) {
   return [
@@ -1191,6 +1215,7 @@ function scoreKey(parts) {
     parts.contentFingerprint,
     parts.tagsHash,
     parts.modelId,
+    parts.endpointId,
     parts.promptVersion,
     parts.bodyScope,
     parts.bodyScope === "first_n" ? parts.firstN ?? "" : ""
@@ -1198,16 +1223,16 @@ function scoreKey(parts) {
 }
 var ScoreCache = class {
   constructor(maxEntries) {
-    this.store = new KeyedCache((e) => scoreKey(e), (e) => e.filePath, maxEntries);
+    this.store = new JudgmentCache(scoreKey, maxEntries);
   }
   load(entries) {
-    this.store.load(entries);
+    this.store.load(entries.filter((entry) => typeof entry.endpointId === "string"));
   }
   dump() {
     return this.store.dump();
   }
   get(parts) {
-    return this.store.get(scoreKey(parts));
+    return this.store.get(parts.filePath, scoreKey(parts));
   }
   set(entry) {
     this.store.set(entry);

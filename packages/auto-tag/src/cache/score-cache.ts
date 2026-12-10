@@ -1,4 +1,4 @@
-import { KeyedCache } from "./keyed-cache";
+import { JudgmentCache } from "../../../../shared/judgment-cache";
 
 export interface ScoreEntry {
   filePath: string;
@@ -7,6 +7,7 @@ export interface ScoreEntry {
   tagsHash: string;
   tags: Record<string, number>;
   modelId: string;
+  endpointId: string;
   bodyScope: string;
   firstN?: number;
   promptVersion: string;
@@ -18,6 +19,7 @@ export function scoreKey(parts: {
   contentFingerprint: string;
   tagsHash: string;
   modelId: string;
+  endpointId: string;
   promptVersion: string;
   bodyScope: string;
   firstN?: number;
@@ -27,6 +29,7 @@ export function scoreKey(parts: {
     parts.contentFingerprint,
     parts.tagsHash,
     parts.modelId,
+    parts.endpointId,
     parts.promptVersion,
     parts.bodyScope,
     parts.bodyScope === "first_n" ? (parts.firstN ?? "") : "",
@@ -34,14 +37,14 @@ export function scoreKey(parts: {
 }
 
 export class ScoreCache {
-  private store: KeyedCache<ScoreEntry>;
+  private store: JudgmentCache<ScoreEntry>;
 
   constructor(maxEntries?: number) {
-    this.store = new KeyedCache((e) => scoreKey(e), (e) => e.filePath, maxEntries);
+    this.store = new JudgmentCache<ScoreEntry>(scoreKey, maxEntries);
   }
 
   load(entries: ScoreEntry[]): void {
-    this.store.load(entries);
+    this.store.load(entries.filter(entry => typeof entry.endpointId === "string"));
   }
 
   dump(): ScoreEntry[] {
@@ -49,7 +52,7 @@ export class ScoreCache {
   }
 
   get(parts: Parameters<typeof scoreKey>[0]): ScoreEntry | undefined {
-    return this.store.get(scoreKey(parts));
+    return this.store.get(parts.filePath, scoreKey(parts));
   }
 
   set(entry: ScoreEntry): void {

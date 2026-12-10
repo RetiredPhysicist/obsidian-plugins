@@ -1,4 +1,5 @@
 import type { App, TFile } from "obsidian";
+import { endpointFingerprint } from "../../../../shared/judgment-cache";
 import type { PluginSettings } from "../settings";
 import type { ScoreCache } from "../cache/score-cache";
 import { contentFingerprint } from "../cache/fingerprint";
@@ -7,6 +8,7 @@ import {
   PROMPT_VERSION,
   SystemOneCreditError,
   callSystemOne,
+  systemOneEndpoint,
   parseNoul,
   tagQuestions,
 } from "../llm/systemone";
@@ -112,7 +114,8 @@ export async function runTagging(opts: {
   onProgress: ProgressCb;
   onCreditGone: (err: SystemOneCreditError) => void;
 }): Promise<void> {
-  const { app, settings, run, files, cache, onProgress, onCreditGone } = opts;
+  const { app, run, files, cache, onProgress, onCreditGone } = opts;
+  const settings = { ...opts.settings };
   const started = Date.now();
   run.status = "judging";
   run.stopRequested = false;
@@ -123,6 +126,7 @@ export async function runTagging(opts: {
   const tagsHash = contentFingerprint([...run.tags].sort().join("\u0000"));
   onProgress(run, "开始判定…");
 
+  const endpointId = await endpointFingerprint(systemOneEndpoint(settings.baseUrl));
   let creditGone = false;
   let consecutive = 0;
   for (const file of files) {
@@ -132,6 +136,7 @@ export async function runTagging(opts: {
     try {
       const content = await app.vault.cachedRead(file);
       const cacheParts = {
+        endpointId,
         filePath: file.path,
         contentFingerprint: contentFingerprint(content),
         tagsHash,

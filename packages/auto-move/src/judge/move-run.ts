@@ -1,5 +1,6 @@
 import type { App } from "obsidian";
 import { TFile } from "obsidian";
+import { endpointFingerprint } from "../../../../shared/judgment-cache";
 import type { PluginSettings } from "../settings";
 import type { MoveCache } from "../cache/move-cache";
 import { contentFingerprint } from "../cache/fingerprint";
@@ -9,6 +10,7 @@ import {
   SystemOneCreditError,
   buildMoveQuestion,
   callSystemOne,
+  systemOneEndpoint,
   parseMoveAnswer,
   type FolderHint,
   type MoveAnswer,
@@ -107,7 +109,8 @@ export async function runMoves(opts: {
   onProgress: ProgressCb;
   onCreditGone: (err: SystemOneCreditError) => void;
 }): Promise<void> {
-  const { app, settings, run, files, cache, onProgress, onCreditGone } = opts;
+  const { app, run, files, cache, onProgress, onCreditGone } = opts;
+  const settings = { ...opts.settings };
   const started = Date.now();
   run.status = "judging";
   run.stopRequested = false;
@@ -123,6 +126,7 @@ export async function runMoves(opts: {
   );
   onProgress(run, "开始判定…");
 
+  const endpointId = await endpointFingerprint(systemOneEndpoint(settings.baseUrl));
   let creditGone = false;
   let consecutive = 0;
   for (const file of files) {
@@ -132,6 +136,7 @@ export async function runMoves(opts: {
     try {
       const content = file.extension === "md" ? await app.vault.cachedRead(file) : "";
       const cacheParts = {
+        endpointId,
         filePath: file.path,
         contentFingerprint: contentFingerprint(
           file.extension === "md"

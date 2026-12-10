@@ -1,4 +1,4 @@
-import { KeyedCache } from "./keyed-cache";
+import { JudgmentCache } from "../../../../shared/judgment-cache";
 
 export interface MoveEntry {
   filePath: string;
@@ -11,6 +11,7 @@ export interface MoveEntry {
   confidence: number;
   probabilities: Record<string, number>;
   modelId: string;
+  endpointId: string;
   promptVersion: string;
   judgedAt: number;
 }
@@ -21,6 +22,7 @@ export function moveKey(parts: {
   foldersHash: string;
   bodyChars: number;
   modelId: string;
+  endpointId: string;
   promptVersion: string;
 }): string {
   return [
@@ -29,19 +31,20 @@ export function moveKey(parts: {
     parts.foldersHash,
     parts.bodyChars,
     parts.modelId,
+    parts.endpointId,
     parts.promptVersion,
   ].join("\0");
 }
 
 export class MoveCache {
-  private store: KeyedCache<MoveEntry>;
+  private store: JudgmentCache<MoveEntry>;
 
   constructor(maxEntries?: number) {
-    this.store = new KeyedCache((e) => moveKey(e), (e) => e.filePath, maxEntries);
+    this.store = new JudgmentCache<MoveEntry>(moveKey, maxEntries);
   }
 
   load(entries: MoveEntry[]): void {
-    this.store.load(entries);
+    this.store.load(entries.filter(entry => typeof entry.endpointId === "string"));
   }
 
   dump(): MoveEntry[] {
@@ -49,7 +52,7 @@ export class MoveCache {
   }
 
   get(parts: Parameters<typeof moveKey>[0]): MoveEntry | undefined {
-    return this.store.get(moveKey(parts));
+    return this.store.get(parts.filePath, moveKey(parts));
   }
 
   set(entry: MoveEntry): void {
